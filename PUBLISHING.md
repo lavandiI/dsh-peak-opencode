@@ -4,9 +4,9 @@
 
 ## Статус
 
-- `dsh-peak-opencode@0.4.5` опубликован **19.11.2026**, тег `latest`. Название в интерфейсе — «OpenCode Go cost/peak».
+- `dsh-peak-opencode@0.5.0` опубликован **24.12.2026**, тег `latest`. В версии появилась цена с учётом включённого лимита OpenCode Go. Предыдущая версия — `0.4.5` (19.11.2026).
 - Страница: https://www.npmjs.com/package/dsh-peak-opencode
-- Tarball: https://registry.npmjs.org/dsh-peak-opencode/-/dsh-peak-opencode-0.4.5.tgz
+- Tarball: https://registry.npmjs.org/dsh-peak-opencode/-/dsh-peak-opencode-0.5.0.tgz
 - Исходники: https://github.com/lavandiI/dsh-peak-opencode
 - `0.0.0-stage` в списке версий — служебный placeholder, который npm создаёт при первой публикации нового имени. Это нормально.
 - Следующая публикация: поднять `version` в `package.json`, обновить `CHANGELOG.md`, затем запустить workflow **Publish** (`.github/workflows/publish.yml`) с `dry_run: false` или выполнить `npm publish --access public` вручную (токен должен иметь bypass 2FA).
@@ -26,11 +26,11 @@
 4. Клиентская половина находится по `dsh.client`; DSH вклеивает её в boot-граф страницы как часть сборного скрипта `/plugins/...`. Отдельного URL у плагина нет: в 0.2.2-rc.3 путь `/plugins/<пакет>/client.js` отвечает 404, потому что модуль-система раздаёт только сборные комбо-скрипты и ассеты пакета.
 5. После установки — перезапуск DSH и обновление страницы.
 
-Пакет из npm ставится так же, как локальный: разница только в `source` (`dsh-peak-opencode@0.4.5` вместо `link:...`).
+Пакет из npm ставится так же, как локальный: разница только в `source` (`dsh-peak-opencode@0.5.0` вместо `link:...`). Локальная сборка ставится из папки через `plugin_manager action=install_bundle`.
 
 ## Что уже готово
 
-- Имя `dsh-peak-opencode` занято этим пакетом; версия `0.4.5` опубликована.
+- Имя `dsh-peak-opencode` занято этим пакетом; версия `0.5.0` опубликована.
 - `package.json` содержит `name`, `version`, `description`, `license: MIT`, `author`, `repository`, `homepage`, `bugs`, `icon`, `dsh.bundle.patch`, `dsh.client`, `exports`, `files` и `npm test`.
 - `npm pack --dry-run`: 26 файлов, ~70 КБ — `lib/`, `assets/icon.svg`, `locale/`, `detail/`, `cordis.patch.yml`, `README.md`, `README-ru.md`, `PUBLISHING.md`, `CHANGELOG.md`, `LICENSE`, `package.json`. `test/`, `artifacts/` и `AUDIT.md` в пакет не попадают.
 - Плагин не содержит секретов, не делает `postinstall` и не требует API-ключа: каталог OpenCode Go публичный.
@@ -73,7 +73,7 @@ npm view dsh-peak-opencode dist.tarball
 
 - Поднимайте версию по semver: исправление — `0.4.6`, новая возможность — `0.5.0`, несовместимое изменение — `1.0.0`.
 - Публикуйте workflow **Publish** или `npm publish`; тег `latest` обновляется автоматически.
-- Пользователи обновляются через `dsh plugin --profile desktop add dsh-peak-opencode@0.4.5` или плагин-менеджер.
+- Пользователи обновляются через `dsh plugin --profile desktop add dsh-peak-opencode` (или с явной версией, например `@0.5.0`) либо через плагин-менеджер.
 - Не меняйте смысл уже опубликованной версии; для отката используйте `npm dist-tag` / новую версию.
 
 ### Доверенная публикация в CI (опционально)

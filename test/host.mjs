@@ -24,13 +24,15 @@ const payload = {
 						factor: 2
 					}
 				]
-			}
+			},
+			go: { monthly_usage: { go: 100, "go-plus": 200, "go-teams": 105 } }
 		},
 		{
 			id: "glm-5.3",
 			name: "GLM-5.3",
 			limit: { context: 1000000, output: 131072 },
-			cost: { text: { input: { price: 1.4, cache: { read: 0.26 } }, output: { price: 4.4 } } }
+			cost: { text: { input: { price: 1.4, cache: { read: 0.26 } }, output: { price: 4.4 } } },
+			go: { monthly_usage: { go: 200, "go-plus": 400, "go-teams": 205 } }
 		},
 		{
 			id: "gemini-4-argon",
@@ -109,7 +111,7 @@ try {
 	assert.equal(initial.response.headers["content-type"], "application/json; charset=utf-8");
 	assert.equal(body.ok, true);
 	assert.equal(body.stale, false, "a fresh catalog is not stale");
-	assert.equal(body.format, 2, "host announces the catalog format version");
+	assert.equal(body.format, 3, "host announces the catalog format version");
 	assert.equal(body.models.length, 3);
 
 	const deepseek = body.models.find((model) => model.id === "deepseek-v4.1-flash");
@@ -121,16 +123,19 @@ try {
 	});
 	assert.equal(deepseek.input, 0.15);
 	assert.equal(deepseek.outputPrice, 0.6);
+	assert.deepEqual(deepseek.monthlyUsage, { go: 100, "go-plus": 200, "go-teams": 105 }, "host forwards included Go limits per plan");
 
 	const glm = body.models.find((model) => model.id === "glm-5.3");
 	assert.ok(glm, "flat model is present");
 	assert.equal(glm.peak, null);
 	assert.equal(glm.since, null);
+	assert.deepEqual(glm.monthlyUsage, { go: 200, "go-plus": 400, "go-teams": 205 });
 
 	const gemini = body.models.find((model) => model.id === "gemini-4-argon");
 	assert.ok(gemini, "dated model is present");
 	assert.equal(gemini.peak, null, "date multiplier is not a peak-hours rule");
 	assert.deepEqual(gemini.since, { from: Date.parse("2026-12-01T00:00:00Z"), factor: 2 });
+	assert.equal(gemini.monthlyUsage, null, "models without go.monthly_usage have no included limit");
 
 	assert.equal(fetchCalls, 1, "startup fetched the catalog once");
 

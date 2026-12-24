@@ -408,6 +408,55 @@ const fakeCatalog = {
         text: { input: { price: 2, cache: { read: 0.1 } }, output: { price: 10 } },
         multipliers: [{ when: { date: { gte: "2026-12-01" } }, factor: 2 }]
       }
+    },
+    {
+      // Пиковая модель с включённым лимитом Go: эффективная цена должна
+      // учитывать и лимит, и множитель пика.
+      id: "deepseek-v4.1-flash-limited",
+      name: "DeepSeek Limited",
+      limit: { context: 1000000, output: 384000 },
+      cost: {
+        text: { input: { price: 0.15, cache: { read: 0.003 } }, output: { price: 0.6 } },
+        multipliers: [{
+          when: {
+            utc_days: { in: ["mon", "tue", "wed", "thu", "fri"] },
+            any: [
+              { all: [{ utc_hours: { gte: "01:00" } }, { utc_hours: { lt: "04:00" } }] },
+              { all: [{ utc_hours: { gte: "06:00" } }, { utc_hours: { lt: "10:00" } }] }
+            ]
+          },
+          factor: 2
+        }]
+      },
+      go: { monthly_usage: { go: 100, "go-plus": 200, "go-teams": 105 } }
+    },
+    {
+      // Единый тариф с лимитом $200 на Go: коэффициент 10 / 200 = 0.05.
+      id: "glm-5.3-limited",
+      name: "GLM Limited",
+      limit: { context: 1000000, output: 131072 },
+      cost: { text: { input: { price: 1.4, cache: { read: 0.26 } }, output: { price: 4.4 } } },
+      go: { monthly_usage: { go: 200, "go-plus": 400, "go-teams": 205 } }
+    },
+    {
+      // Множитель по дате и лимит Go одновременно: 10 / 15 = 0.6667.
+      id: "gemini-4-argon-limited",
+      name: "Gemini Limited",
+      limit: { context: 1048576, output: 65536 },
+      cost: {
+        text: { input: { price: 2, cache: { read: 0.1 } }, output: { price: 10 } },
+        multipliers: [{ when: { date: { gte: "2026-12-01" } }, factor: 2 }]
+      },
+      go: { monthly_usage: { go: 15, "go-plus": 60, "go-teams": 20 } }
+    },
+    {
+      // Совсем малая эффективная цена должна сохранять значащие цифры,
+      // а не округляться до <$0.0001.
+      id: "nano-limited",
+      name: "Nano Limited",
+      limit: { context: 131072, output: 16384 },
+      cost: { text: { input: { price: 0.0005 } } },
+      go: { monthly_usage: { go: 100 } }
     }
   ]
 };
@@ -647,6 +696,87 @@ try {
   assert(secondSessionText.includes("вход $1.40"), "the band shows the new session's price: " + secondSessionText);
   assert(!secondSessionText.includes("вход $0.15"), "the previous session's price does not leak: " + secondSessionText);
 
+  // Цена с учётом включённого лимита Go: по умолчанию выбран план Go,
+  // $10 подписки дают $100 usage для DeepSeek Flash → коэффициент ×0.1.
+  current.provider = "opencode-go";
+  current.model = "deepseek-v4.1-flash-limited";
+  Date.now = () => Date.parse("2026-11-10T22:30:00+03:00");
+  const limitedValley = render(dock.component, { ctx, sessionId: "session-1" });
+  const limitedValleyText = text(limitedValley).join(" ");
+  assert(limitedValleyText.includes("с лимитом вход $0.015 · выход $0.06 · кэш $0.0003 за 1M"), "effective valley price applies the Go limit: " + limitedValleyText);
+  assert(!limitedValleyText.includes("вход $0.15 "), "effective band does not show the nominal price: " + limitedValleyText);
+  const limitedValleyHint = String(limitedValley.props.title);
+  assert(limitedValleyHint.includes("С учётом лимита: вход $0.015 · выход $0.06 · кэш $0.0003 за 1M."), "effective tooltip explains the current price: " + limitedValleyHint);
+  assert(limitedValleyHint.includes("Оценка при полном использовании лимита Go: $10 подписки дают $100 usage → коэффициент ×0.10."), "effective tooltip shows the plan formula and full-use assumption: " + limitedValleyHint);
+  assert(String(limitedValley.props["aria-label"]).includes("Оценка при полном использовании лимита Go: $10 подписки дают $100 usage → коэффициент ×0.10."), "effective aria-label explains the plan formula: " + limitedValley.props["aria-label"]);
+  assert(limitedValleyHint.includes("Номинал без лимита — пик ×2: вход $0.30 · выход $1.20 · кэш $0.006 за 1M; льготный: вход $0.15 · выход $0.60 · кэш $0.003."), "effective tooltip keeps the nominal price: " + limitedValleyHint);
+
+  // В пик эффективная цена умножается на ×2 вместе с номиналом.
+  Date.now = () => Date.parse("2026-11-10T04:00:00+03:00");
+  const limitedPeak = render(dock.component, { ctx, sessionId: "session-1" });
+  const limitedPeakText = text(limitedPeak).join(" ");
+  const limitedPeakHint = String(limitedPeak.props.title);
+  assert(limitedPeak.props["data-phase"] === "peak", "effective pricing keeps the peak phase");
+  assert(limitedPeakText.includes("с лимитом вход $0.03 · выход $0.12 · кэш $0.0006 за 1M"), "effective peak price multiplies by ×2: " + limitedPeakText);
+  assert(limitedPeakHint.includes("Номинал без лимита — пик ×2: вход $0.30 · выход $1.20 · кэш $0.006 за 1M; льготный: вход $0.15 · выход $0.60 · кэш $0.003."), "peak tooltip shows the nominal prices: " + limitedPeakHint);
+
+  // Единый тариф: лимит применяется к постоянной цене ($10 / $200 = ×0.05).
+  current.model = "glm-5.3-limited";
+  Date.now = () => Date.parse("2026-11-10T22:30:00+03:00");
+  const limitedFlat = render(dock.component, { ctx, sessionId: "session-1" });
+  const limitedFlatText = text(limitedFlat).join(" ");
+  const limitedFlatHint = String(limitedFlat.props.title);
+  assert(limitedFlat.props["data-phase"] === "flat", "limited flat model keeps the flat phase");
+  assert(limitedFlatText.includes("с лимитом вход $0.07 · выход $0.22 · кэш $0.013 за 1M"), "effective flat price uses the model limit: " + limitedFlatText);
+  assert(limitedFlatHint.includes("Оценка при полном использовании лимита Go: $10 подписки дают $200 usage → коэффициент ×0.05."), "flat tooltip shows the model-specific limit: " + limitedFlatHint);
+  assert(limitedFlatHint.includes("Без учёта лимита (номинал): вход $1.40 · выход $4.40 · кэш $0.26 за 1M."), "flat tooltip keeps the nominal price: " + limitedFlatHint);
+
+  // Модель с множителем по дате: лимит и дата перемножаются.
+  current.model = "gemini-4-argon-limited";
+  Date.now = () => Date.parse("2026-11-10T22:30:00+03:00");
+  const limitedDatedBefore = render(dock.component, { ctx, sessionId: "session-1" });
+  const limitedDatedBeforeText = text(limitedDatedBefore).join(" ");
+  assert(limitedDatedBeforeText.includes("с лимитом вход $1.3333 · выход $6.6667 · кэш $0.0667 за 1M"), "effective dated price before the multiplier: " + limitedDatedBeforeText);
+  assert(String(limitedDatedBefore.props.title).includes("Оценка при полном использовании лимита Go: $10 подписки дают $15 usage → коэффициент ×0.6667."), "dated tooltip shows the limit factor: " + limitedDatedBefore.props.title);
+  Date.now = () => Date.parse("2026-12-02T12:00:00+03:00");
+  const limitedDatedAfter = render(dock.component, { ctx, sessionId: "session-1" });
+  const limitedDatedAfterText = text(limitedDatedAfter).join(" ");
+  assert(limitedDatedAfterText.includes("с лимитом вход $2.6667 · выход $13.3333 · кэш $0.1333 за 1M"), "effective dated price after ×2: " + limitedDatedAfterText);
+
+  // Очень малая эффективная цена не должна округляться до <$0.0001.
+  current.model = "nano-limited";
+  const nanoLimited = render(dock.component, { ctx, sessionId: "session-1" });
+  const nanoLimitedText = text(nanoLimited).join(" ");
+  assert(nanoLimitedText.includes("вход $0.00005"), "tiny effective prices keep significant digits: " + nanoLimitedText);
+
+  // Переключение плана в настройках меняет коэффициент: Go Plus 40/200 = ×0.2,
+  // Go Teams 20/105 ≈ ×0.1905, «не учитывать» возвращает номинал.
+  current.model = "deepseek-v4.1-flash-limited";
+  Date.now = () => Date.parse("2026-11-10T22:30:00+03:00");
+  const planSelect = () => find(render(settings.component, {}), (node) => node.props && node.props.className === "pc-input pc-plan");
+  const planControl = planSelect();
+  assert(planControl !== null && planControl.props.value === "go", "settings default to the Go plan");
+  assert(text(planControl).join(" ").includes("Go — $10/мес"), "plan select shows the Go monthly price: " + text(planControl).join(" "));
+  planControl.props.onChange({ target: { value: "go-plus" } });
+  const plusBand = render(dock.component, { ctx, sessionId: "session-1" });
+  const plusText = text(plusBand).join(" ");
+  assert(plusText.includes("с лимитом вход $0.03 · выход $0.12 · кэш $0.0006 за 1M"), "Go Plus applies its own limit: " + plusText);
+  assert(String(plusBand.props.title).includes("Оценка при полном использовании лимита Go Plus: $40 подписки дают $200 usage → коэффициент ×0.20."), "Go Plus tooltip names the plan: " + plusBand.props.title);
+  planSelect().props.onChange({ target: { value: "go-teams" } });
+  const teamsBand = render(dock.component, { ctx, sessionId: "session-1" });
+  const teamsText = text(teamsBand).join(" ");
+  assert(teamsText.includes("с лимитом вход $0.0286 · выход $0.1143 · кэш $0.000571 за 1M"), "Go Teams applies its own limit and precision: " + teamsText);
+  assert(String(teamsBand.props.title).includes("Оценка при полном использовании лимита Go Teams: $20 подписки дают $105 usage → коэффициент ×0.1905."), "Go Teams tooltip names the plan: " + teamsBand.props.title);
+  planSelect().props.onChange({ target: { value: "off" } });
+  const nominalBand = render(dock.component, { ctx, sessionId: "session-1" });
+  const nominalText = text(nominalBand).join(" ");
+  assert(nominalText.includes("вход $0.15 · выход $0.60 · кэш $0.003 за 1M"), "off mode shows nominal prices: " + nominalText);
+  assert(!nominalText.includes("с лимитом"), "off mode does not mark prices as effective: " + nominalText);
+  assert(!String(nominalBand.props.title).includes("Оценка при полном использовании лимита Go:"), "off mode omits the limit line in the tooltip: " + nominalBand.props.title);
+  assert(!String(nominalBand.props["aria-label"]).includes("Оценка при полном использовании лимита Go:"), "off mode omits the limit explanation from aria-label: " + nominalBand.props["aria-label"]);
+  planSelect().props.onChange({ target: { value: "go" } });
+  assert(JSON.parse(localStorageData["dsh-peak-opencode:settings"]).plan === "go", "plan choice is stored in localStorage");
+
   // A non-DeepSeek model hides the bar.
   current.provider = "openrouter";
   current.model = "claude-sonnet";
@@ -657,7 +787,7 @@ try {
   // Plugin page config renders all Russian blocks.
   const settingsTree = render(settings.component, {});
   const settingsText = text(settingsTree).join(" ");
-  for (const label of ["Каталог моделей", "Пиковые окна", "Поведение", "Свой CSS", "Справка по настройке", "Вернуть официальные окна"]) {
+  for (const label of ["Каталог моделей", "Цена с учётом лимита", "Пиковые окна", "Поведение", "Свой CSS", "Справка по настройке", "Вернуть официальные окна"]) {
     assert(settingsText.includes(label), "settings contains " + label);
   }
   // Themes were removed: no theme block and no theme chips.
@@ -733,6 +863,7 @@ try {
   const afterResetText = text(renderKept(settings.component, {})).join(" ");
   assert(afterResetText.includes("Настройки плагина сброшены."), "reset reports completion: " + afterResetText);
   assert(JSON.parse(localStorageData["dsh-peak-opencode:settings"]).customCss === "", "reset clears the saved CSS");
+  assert(JSON.parse(localStorageData["dsh-peak-opencode:settings"]).plan === "go", "reset restores the default Go plan");
 
   // Метаданные локали и detail-страница для менеджера плагинов есть на всех языках DSH.
   for (const id of ["en", "ru", "zh", "ja", "es", "fr", "de", "pt"]) {
@@ -878,13 +1009,13 @@ try {
 
   // Хост вернул пригодный снимок, у которого упало последнее обновление:
   // клиент обязан принять данные и показать предупреждение, а не пустой каталог.
-  delete localStorageData["dsh-peak-opencode:catalog:v3"];
+  delete localStorageData["dsh-peak-opencode:catalog:v4"];
   const hostStale = await bootInstance(async () => ({
     ok: true,
     json: async () => ({
       ok: true,
       stale: true,
-      format: 2,
+      format: 3,
       source: "test",
       updatedAt: Date.parse("2026-11-02T09:00:00Z"),
       error: "HTTP 500",
@@ -897,7 +1028,7 @@ try {
   assert(hostStaleText.includes("Каталог не обновился"), "the stale host snapshot is reported: " + hostStaleText.slice(0, 240));
 
   // Каталог не загрузился: пустой стор, ошибка видна в настройках.
-  delete localStorageData["dsh-peak-opencode:catalog:v3"];
+  delete localStorageData["dsh-peak-opencode:catalog:v4"];
   const failed = await bootInstance(async () => ({ ok: false, status: 500, json: async () => ({}) }));
   const failedSettings = failed.find((entry) => entry.slot.name === "plugins.bundle.config");
   const failedText = text(render(failedSettings.component, {})).join(" ");
@@ -906,7 +1037,7 @@ try {
 
   // Хост отдал пригодный снимок, но обновление упало: данные остаются,
   // а в настройках появляется предупреждение про снимок, а не «не загрузился».
-  localStorageData["dsh-peak-opencode:catalog:v3"] = JSON.stringify({
+  localStorageData["dsh-peak-opencode:catalog:v4"] = JSON.stringify({
     source: "test",
     updatedAt: Date.parse("2026-11-01T12:00:00Z"),
     models: [{ id: "glm-5.3", name: "GLM-5.3", input: 1.4, outputPrice: 4.4, cacheRead: 0.26, peak: null, since: null }]
@@ -917,7 +1048,7 @@ try {
   assert(staleText.includes("Каталог не обновился"), "a stale snapshot is reported as stale: " + staleText.slice(0, 240));
   assert(staleText.includes("Показан снимок"), "the stale warning names the snapshot time: " + staleText.slice(0, 240));
   assert(staleText.includes("OpenCode Go: 1"), "the cached model survives a failed refresh: " + staleText.slice(0, 240));
-  delete localStorageData["dsh-peak-opencode:catalog:v3"];
+  delete localStorageData["dsh-peak-opencode:catalog:v4"];
 
   // Пустой каталог на обоих маршрутах: это ошибка, а не «нет данных».
   const emptyCatalog = await bootInstance(async () => ({ ok: true, json: async () => ({ data: [] }) }));
@@ -937,12 +1068,12 @@ try {
   assert(brokenText.includes("Каталог не загрузился"), "a broken JSON answer is reported: " + brokenText.slice(0, 200));
 
   // Битый кеш в localStorage не мешает загрузке: снимок просто игнорируется.
-  localStorageData["dsh-peak-opencode:catalog:v3"] = "not a json";
+  localStorageData["dsh-peak-opencode:catalog:v4"] = "not a json";
   const brokenCache = await bootInstance(async (url) => (String(url).includes("opencode.ai") ? { ok: true, json: async () => fakeCatalog } : { ok: true, json: async () => fakeCatalog }));
   const brokenCacheSettings = brokenCache.find((entry) => entry.slot.name === "plugins.bundle.config");
   const brokenCacheText = text(render(brokenCacheSettings.component, {})).join(" ");
   assert(/OpenCode Go: \d+/.test(brokenCacheText), "a corrupt cache does not block the catalog: " + brokenCacheText.slice(0, 200));
-  delete localStorageData["dsh-peak-opencode:catalog:v3"];
+  delete localStorageData["dsh-peak-opencode:catalog:v4"];
 
   // Каждый используемый ключ есть во всех восьми словарях: опечатка в t("…")
   // иначе показывала бы ключ на экране.
@@ -981,5 +1112,3 @@ main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
-
-

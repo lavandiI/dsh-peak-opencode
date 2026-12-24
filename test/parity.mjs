@@ -31,8 +31,8 @@ function scope(file, names) {
 	return sandbox.api;
 }
 
-const host = scope("lib/index.js", ["peakRuleOf", "dateMultiplierOf"]);
-const client = scope("lib/client.js", ["peakRuleOf", "dateMultiplierOf"]);
+const host = scope("lib/index.js", ["peakRuleOf", "dateMultiplierOf", "monthlyUsageOf"]);
+const client = scope("lib/client.js", ["peakRuleOf", "dateMultiplierOf", "monthlyUsageOf"]);
 
 const fixtures = [
 	{
@@ -87,5 +87,23 @@ for (const fixture of fixtures) {
 		"date multiplier matches the host for " + fixture.id
 	);
 }
+
+const usageFixtures = [
+	{ id: "raw", go: { monthly_usage: { go: 100, "go-plus": 200, "go-teams": 105 } } },
+	{ id: "cached", monthlyUsage: { go: 200, "go-plus": 400, "go-teams": 205 } },
+	{ id: "partial", go: { monthly_usage: { go: 15, "go-plus": 60 } } },
+	{ id: "invalid", go: { monthly_usage: { go: 0, "go-plus": -1, "go-teams": "105" } } },
+	{ id: "null", go: { monthly_usage: null } },
+	{ id: "missing" }
+];
+
+for (const fixture of usageFixtures) {
+	assert.deepEqual(
+		plain(client.monthlyUsageOf(fixture)),
+		plain(host.monthlyUsageOf(fixture)),
+		"monthly usage parsing matches the host for " + fixture.id
+	);
+}
+assert.deepEqual(plain(host.monthlyUsageOf({ go: { monthly_usage: { go: 0, "go-plus": -1, "go-teams": "105" } } })), null, "non-positive and non-numeric limits are rejected");
 
 console.log("all parity checks passed (" + fixtures.length + " fixtures)");
